@@ -256,6 +256,23 @@ function createResumeClaimReleaseFunction(inngest: Inngest, workflow: InngestWor
   );
 }
 
+/**
+ * Inngest concurrency key for the agentic loop function: one run per memory
+ * thread at a time, enforced by Inngest itself.
+ *
+ * The thread lease that keeps a thread to one run lives in the caller process,
+ * so it expires when the caller dies while the Inngest run keeps going. A new
+ * stream on the same thread could then start a second run that interleaves
+ * with the first. Keying the function on resourceId + threadId makes Inngest
+ * queue the second run until the first one ends, whatever happened to the
+ * caller. Runs without a thread key on their runId and stay unlimited.
+ */
+const THREAD_STATE = 'event.data.inputData.state';
+export const AGENTIC_LOOP_CONCURRENCY_KEY =
+  `has(event.data.inputData) && has(${THREAD_STATE}) && has(${THREAD_STATE}.threadId)` +
+  ` ? "thread:" + (has(${THREAD_STATE}.resourceId) ? string(${THREAD_STATE}.resourceId) : "") + ":" + string(${THREAD_STATE}.threadId)` +
+  ` : "run:" + string(event.data.runId)`;
+
 export function createInngestDurableAgenticWorkflow(options: InngestDurableAgenticWorkflowOptions) {
   const workflow = createAgenticLoopWorkflow(options);
   // The chained `.commit()` builder loses the InngestWorkflow subtype, so cast back.
@@ -446,6 +463,7 @@ function createAgenticLoopWorkflow(options: InngestDurableAgenticWorkflowOptions
     createWorkflow({
       id: InngestDurableStepIds.AGENTIC_LOOP,
       retries,
+      concurrency: { limit: 1, key: AGENTIC_LOOP_CONCURRENCY_KEY },
       inputSchema: durableAgenticInputSchema,
       outputSchema: durableAgenticOutputSchema,
       options: {

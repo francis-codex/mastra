@@ -12,7 +12,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { InngestExecutionEngine } from '../execution-engine';
 
-import { createInngestDurableAgenticWorkflow, InngestDurableStepIds } from './create-inngest-agentic-workflow';
+import {
+  AGENTIC_LOOP_CONCURRENCY_KEY,
+  createInngestDurableAgenticWorkflow,
+  InngestDurableStepIds,
+} from './create-inngest-agentic-workflow';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -727,5 +731,20 @@ describe('Inngest fallback model list (#26146)', () => {
       getInitData: () => state,
     });
     expect((await byId('map-to-llm-input').mapConfig({ inputData: next })).modelList).toEqual(modelList);
+  });
+});
+
+describe('createInngestDurableAgenticWorkflow thread concurrency', () => {
+  const inngest = new Inngest({ id: 'inngest-agentic-workflow-thread-tests' });
+  const workflow = createInngestDurableAgenticWorkflow({ inngest }) as any;
+
+  it('limits the loop function to one run per thread', () => {
+    expect(workflow.flowControlConfig?.concurrency).toEqual({ limit: 1, key: AGENTIC_LOOP_CONCURRENCY_KEY });
+  });
+
+  it('keys on resourceId and threadId from the trigger event, with runId as the fallback', () => {
+    expect(AGENTIC_LOOP_CONCURRENCY_KEY).toContain('event.data.inputData.state.threadId');
+    expect(AGENTIC_LOOP_CONCURRENCY_KEY).toContain('event.data.inputData.state.resourceId');
+    expect(AGENTIC_LOOP_CONCURRENCY_KEY).toContain('event.data.runId');
   });
 });
